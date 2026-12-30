@@ -368,6 +368,15 @@ API_AVAILABLE(macos(14.0))
         config.captureDynamicRange = (self.captureDynamicRange == 2) ? SCCaptureDynamicRangeHDRCanonicalDisplay : SCCaptureDynamicRangeHDRLocalDisplay;
         config.colorSpaceName = kCGColorSpaceITUR_2100_PQ;
       }
+    } else {
+      // SDR capture: without an explicit colour space ScreenCaptureKit returns buffers in the
+      // display's own (wide-gamut Display P3) space and the stream ends up washed out on the
+      // client. Convert to sRGB and fix the YCbCr matrix to BT.709 (matches the encoder tags).
+      if (self.pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
+          self.pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange) {
+        config.colorSpaceName = kCGColorSpaceSRGB;
+        config.colorMatrix = kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
+      }
     }
     // Slightly below the target interval: an interval of exactly 1/fps beats against
     // WindowServer's delivery clock and suppresses frames that arrive marginally early.

@@ -364,9 +364,12 @@ namespace {
       CFStringRef matrix;
       switch (colorspace.colorspace) {
         case video::colorspace_e::rec601:
-          primaries = kCVImageBufferColorPrimaries_SMPTE_C;
+          // The macOS capture path always feeds BT.709 matrix frames (sRGB converted,
+          // colorMatrix ITU_R_709_2), even though Moonlight requests Rec.601. Tagging them
+          // as Rec.601 makes the client apply the wrong matrix and render them washed out.
+          primaries = kCVImageBufferColorPrimaries_ITU_R_709_2;
           transfer = kCVImageBufferTransferFunction_ITU_R_709_2;
-          matrix = kCVImageBufferYCbCrMatrix_ITU_R_601_4;
+          matrix = kCVImageBufferYCbCrMatrix_ITU_R_709_2;
           break;
         case video::colorspace_e::rec709:
           primaries = kCVImageBufferColorPrimaries_ITU_R_709_2;
