@@ -736,6 +736,28 @@ static NSString *daemonStateDir(void) {
 }
 
 /**
+ * @brief Decide whether the virtual display should be promoted to main display.
+ *
+ * Lumax always passes "make main" when a stream starts so that launched apps open on
+ * the virtual display. That steals the main display (and all existing windows) from the
+ * physical screen for the whole session. Only promote when the user enabled
+ * "Keep as Main Display" (vd_keep_main.txt = 1) or a launcher explicitly armed a
+ * temporary promotion via vd_force_main.txt (zwift-launch does this around app start).
+ */
+static BOOL shouldPromoteVirtualDisplayMain(void) {
+  NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Lumax"];
+  NSFileManager *fm = [NSFileManager defaultManager];
+  if ([fm fileExistsAtPath:[dir stringByAppendingPathComponent:@"vd_force_main.txt"]]) {
+    return YES;
+  }
+  NSString *keep = [NSString stringWithContentsOfFile:[dir stringByAppendingPathComponent:@"vd_keep_main.txt"]
+                                            encoding:NSUTF8StringEncoding
+                                               error:nil];
+  NSString *trimmed = [keep stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  return [trimmed isEqualToString:@"1"];
+}
+
+/**
  * @brief Persist whether the daemon currently intends to keep a virtual display active.
  * @param active YES when ENSURE succeeds; NO on explicit DESTROY or QUIT.
  */
@@ -864,7 +886,7 @@ static void handleDaemonCommand(NSString *rawLine, int clientFd) {
       writeResponse(clientFd, @"ERR invalid_args");
       return;
     }
-    BOOL makeMain = (makeMainInt == 1);
+    BOOL makeMain = (makeMainInt == 1);  // daemon ENSURE: Lumax asks to promote the virtual display when a stream starts
 
     if (keepAlive != nil && activeDisplayID != 0 && activeWidth == width && activeHeight == height && activeFps == fps) {
       const int desiredScale = vd_target_scale(isHiDPIEnabled(), activeWidth, activeHeight);
@@ -1332,7 +1354,7 @@ static int runLegacyMode(int width, int height, int fps) {
   signal(SIGUSR1, handle_main_signal);
   signal(SIGUSR2, handle_main_signal);
 
-  uint32_t resultID = createAndActivateDisplay(width, height, fps, YES, nil);
+  uint32_t resultID = createAndActivateDisplay(width, height, fps, NO, nil);
   if (resultID == 0) {
     fprintf(stdout, "0\n");
     fflush(stdout);
@@ -1354,7 +1376,11 @@ static int runLegacyMode(int width, int height, int fps) {
     if (action != 0) {
       pendingMainAction = 0;
       if (action == 1) {
-        makeVirtualDisplayMain(resultID, width / activeScale);
+        if (shouldPromoteVirtualDisplayMain()) {
+          makeVirtualDisplayMain(resultID, width / activeScale);
+        } else {
+          fprintf(stderr, "[vd_helper] Ignoring main-display promotion request (vd_keep_main/vd_force_main not set)\n");
+        }
       } else if (action == 2) {
         restoreOriginalMain(resultID, originalMainID);
       }
